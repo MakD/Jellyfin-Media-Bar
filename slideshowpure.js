@@ -2016,6 +2016,7 @@ const VisibilityObserver = {
 
 const PageBackdrop = {
   LAYER_CLASS: "slideshow-page-backdrop",
+  HIDDEN_ATTR: "data-slideshow-hidden",
   observer: null,
   isWriting: false,
   currentItemId: null,
@@ -2083,11 +2084,19 @@ const PageBackdrop = {
     return layer;
   },
 
-  removeRotatorLayers(container) {
+  // Jellyfin's own layers are hidden, never removed: jellyfin-web 12 renders
+  // #backdropImage0/#backdropImage1 once and draws every later backdrop
+  // (item details banner included) into them by id. Removing them leaves
+  // those pages black until a full reload.
+  hideRotatorLayers(container) {
     const layers = container.querySelectorAll(".backdropImage");
     layers.forEach((layer) => {
-      if (!layer.classList.contains(this.LAYER_CLASS)) {
-        layer.remove();
+      if (
+        !layer.classList.contains(this.LAYER_CLASS) &&
+        !layer.hasAttribute(this.HIDDEN_ATTR)
+      ) {
+        layer.setAttribute(this.HIDDEN_ATTR, "");
+        layer.style.display = "none";
       }
     });
 
@@ -2095,6 +2104,13 @@ const PageBackdrop = {
     if (slideshowLayer && slideshowLayer !== container.lastElementChild) {
       container.appendChild(slideshowLayer);
     }
+  },
+
+  restoreRotatorLayers() {
+    document.querySelectorAll(`[${this.HIDDEN_ATTR}]`).forEach((layer) => {
+      layer.removeAttribute(this.HIDDEN_ATTR);
+      layer.style.removeProperty("display");
+    });
   },
 
   startObserver(container) {
@@ -2105,7 +2121,7 @@ const PageBackdrop = {
 
       this.isWriting = true;
       try {
-        this.removeRotatorLayers(container);
+        this.hideRotatorLayers(container);
       } finally {
         this.isWriting = false;
       }
@@ -2160,7 +2176,7 @@ const PageBackdrop = {
         this.currentItemId = itemId;
       }
 
-      this.removeRotatorLayers(container);
+      this.hideRotatorLayers(container);
     } finally {
       this.isWriting = false;
     }
@@ -2180,13 +2196,20 @@ const PageBackdrop = {
       return;
     }
 
+    this.restoreRotatorLayers();
+
     const slideshowLayer = document.querySelector(`.${this.LAYER_CLASS}`);
     if (!slideshowLayer) return;
 
     slideshowLayer.remove();
-    document
-      .querySelector(".backgroundContainer")
-      ?.classList.remove("withBackdrop");
+
+    // The page being navigated to may already have drawn its own backdrop
+    // into the restored layers; keep the dimming class it set if so.
+    if (!document.querySelector(".backdropImage.displayingBackdropImage")) {
+      document
+        .querySelector(".backgroundContainer")
+        ?.classList.remove("withBackdrop");
+    }
   },
 };
 

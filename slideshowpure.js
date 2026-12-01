@@ -1958,17 +1958,22 @@ const VisibilityObserver = {
     setTimeout(run, 250);
   },
 
-  updateVisibility() {
-    const container = document.getElementById("slides-container");
-    if (!container) return;
-
+  isHomeVisible() {
     const activeTab = document.querySelector(".emby-tab-button-active");
     const hash = window.location.hash;
     const onHome = hash === "#/home.html" || hash === "#/home";
 
-    const isVisible =
+    return (
       onHome &&
-      (activeTab ? activeTab.getAttribute("data-index") === "0" : true);
+      (activeTab ? activeTab.getAttribute("data-index") === "0" : true)
+    );
+  },
+
+  updateVisibility() {
+    const container = document.getElementById("slides-container");
+    if (!container) return;
+
+    const isVisible = this.isHomeVisible();
 
     const display = isVisible ? "block" : "none";
     if (display !== this.lastDisplay) {
@@ -2137,7 +2142,10 @@ const PageBackdrop = {
   },
 
   update(itemId) {
-    if (!CONFIG.syncPageBackdrop) {
+    // The slideshow also loads (and picks a first slide) when the page is
+    // opened directly on another route, e.g. a refresh on an item details
+    // page. Only the home tab gets the slideshow's backdrop.
+    if (!CONFIG.syncPageBackdrop || !VisibilityObserver.isHomeVisible()) {
       if (this.currentItemId || this.surface || this.observer) this.clear();
       return;
     }

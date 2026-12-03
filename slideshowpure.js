@@ -2025,6 +2025,7 @@ const PageBackdrop = {
   observer: null,
   isWriting: false,
   currentItemId: null,
+  watchedBackground: null,
 
   surface: null,
   prevInlineImage: null,
@@ -2118,27 +2119,66 @@ const PageBackdrop = {
     });
   },
 
+  // jellyfin-web also wipes the slideshow's layer whenever a view shows:
+  // clearBackdrop() blanks every .backdropImage and setBackdropTransparency()
+  // drops .withBackdrop. When the first slide is painted before the home view
+  // has shown (common on a fresh load), the page stayed black until the next
+  // slide. The observer puts it back.
   startObserver(container) {
-    if (this.observer) return;
+    if (!this.observer) {
+      this.observer = new MutationObserver(() => {
+        if (this.isWriting) return;
 
-    this.observer = new MutationObserver(() => {
-      if (this.isWriting) return;
+        this.isWriting = true;
+        try {
+          this.hideRotatorLayers(container);
+        } finally {
+          this.isWriting = false;
+        }
 
-      this.isWriting = true;
-      try {
-        this.hideRotatorLayers(container);
-      } finally {
-        this.isWriting = false;
-      }
-    });
+        this.repaintIfCleared();
+      });
 
-    this.observer.observe(container, { childList: true });
+      this.observer.observe(container, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["style"],
+      });
+    }
+
+    // .backgroundContainer can be rendered after the first paint.
+    const background = document.querySelector(".backgroundContainer");
+    if (background && background !== this.watchedBackground) {
+      this.watchedBackground = background;
+      this.observer.observe(background, {
+        attributes: true,
+        attributeFilter: ["class"],
+      });
+    }
+  },
+
+  repaintIfCleared() {
+    if (!this.currentItemId || !VisibilityObserver.isHomeVisible()) return;
+
+    const layer = document.querySelector(`.${this.LAYER_CLASS}`);
+    const image = layer?.style.backgroundImage;
+    const background = document.querySelector(".backgroundContainer");
+
+    if (
+      !image ||
+      image === "none" ||
+      (background && !background.classList.contains("withBackdrop"))
+    ) {
+      this.update(this.currentItemId);
+    }
   },
 
   stopObserver() {
     if (!this.observer) return;
     this.observer.disconnect();
     this.observer = null;
+    this.watchedBackground = null;
   },
 
   update(itemId) {
@@ -2175,7 +2215,8 @@ const PageBackdrop = {
     try {
       const layer = this.getOrCreateLayer(container);
 
-      if (this.currentItemId !== itemId || layer.style.backgroundImage === "") {
+      const image = layer.style.backgroundImage;
+      if (this.currentItemId !== itemId || !image || image === "none") {
         layer.style.backgroundImage = `url("${src.replace(/"/g, "%22")}")`;
         layer.classList.remove("backdropImageFadeIn");
 
